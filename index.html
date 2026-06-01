@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>F1 Analytics · Race Telemetry Dashboard</title>
+  <script>
+    // Apply stored theme before stylesheet to avoid a flash of dark on light loads.
+    (function () {
+      try {
+        var t = localStorage.getItem('theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) { /* localStorage blocked, fall back to default */ }
+    })();
+  </script>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23e10600'/%3E%3Ctext x='32' y='44' font-family='system-ui,sans-serif' font-size='34' font-weight='900' fill='white' text-anchor='middle'%3EF1%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Saira+Condensed:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script src="js/vendor/topojson-client.min.js"></script>
+</head>
+<body>
+  <!-- ====== TOPBAR ====== -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark"><span>F1</span></div>
+      <div class="brand-text">
+        <h1>F1 Analytics</h1>
+        <span class="tagline">Race Telemetry Dashboard</span>
+      </div>
+    </div>
+    <div class="controls">
+      <label>Season
+        <select id="season-select"></select>
+      </label>
+      <label>Race
+        <select id="race-select"></select>
+      </label>
+      <button id="open-globe" class="ghost" title="Pick a race on the globe">Globe</button>
+      <label>Standings
+        <select id="standings-type">
+          <option value="drivers">Drivers</option>
+          <option value="constructors">Constructors</option>
+        </select>
+      </label>
+      <label>Sort
+        <select id="standings-sort">
+          <option value="points">Points</option>
+          <option value="wins">Wins</option>
+          <option value="alpha">A → Z</option>
+        </select>
+      </label>
+      <button id="reset-filter" class="ghost" title="Clear constructor filter">Clear filter</button>
+      <button id="theme-toggle" class="ghost" title="Toggle light / dark theme" aria-label="Toggle theme">Dark</button>
+    </div>
+  </header>
+
+  <!-- ====== HERO / KPI BANNER ====== -->
+  <section class="hero">
+    <div class="hero-text">
+      <span class="eyebrow">Formula 1 · Historical Telemetry</span>
+      <h2>Every lap, every race, every <span class="accent">championship</span>.</h2>
+      <p>Explore the modern era of Formula 1: lap-by-lap battles, season trajectories, driver season profiles and constructor results, all from the official Ergast dataset.</p>
+    </div>
+    <div class="kpis" id="kpis"></div>
+  </section>
+
+  <!-- ====== LOADING SPLASH ====== -->
+  <div id="loading" class="loading">
+    <div class="splash">
+      <div class="splash-flag" aria-hidden="true"></div>
+      <div class="splash-title">Lights Out</div>
+      <div class="splash-sub">Loading telemetry...</div>
+    </div>
+  </div>
+
+  <!-- ====== MAIN GRID ====== -->
+  <main class="grid">
+    <section class="card chart-bump">
+      <div class="card-header">
+        <div class="titlebox">
+          <h2>Race Pace &amp; Position <span class="sub">Lap-by-lap track positions</span></h2>
+        </div>
+        <div class="card-actions">
+          <button id="play-pause" class="primary">Play</button>
+          <button id="restart" class="ghost">Restart</button>
+          <input id="lap-scrubber" type="range" min="1" max="1" value="1" />
+          <span id="lap-label" class="lap-label">Lap 1 / 1</span>
+        </div>
+      </div>
+      <div id="bump-chart" class="chart-host"></div>
+      <div class="legend" id="bump-legend"></div>
+    </section>
+
+    <section class="card chart-laptimes">
+      <div class="card-header">
+        <div class="titlebox">
+          <h2>Lap Time Distribution <span class="sub">Every lap of the race, by pace</span></h2>
+        </div>
+        <span class="hint">Each dot is a lap · dimmed = pit / safety-car laps</span>
+      </div>
+      <div id="laptimes-chart" class="chart-host"></div>
+    </section>
+
+    <section class="card chart-battle">
+      <div class="card-header">
+        <div class="titlebox">
+          <h2>Championship Battle <span class="sub">Cumulative points across the season</span></h2>
+        </div>
+        <span class="hint" id="battle-hint">Hover a line · click to pin · race tick = round</span>
+      </div>
+      <div id="battle-chart" class="chart-host"></div>
+      <div class="legend" id="battle-legend"></div>
+    </section>
+
+    <section class="card chart-radar">
+      <div class="card-header">
+        <div class="titlebox">
+          <h2>Driver Profiler <span class="sub">Season averages, normalized</span></h2>
+        </div>
+        <span class="hint">Click 2-4 drivers in the bump chart</span>
+      </div>
+      <div id="radar-chart" class="chart-host"></div>
+      <div class="legend" id="radar-legend"></div>
+    </section>
+
+    <div id="globe-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Pick a race on the globe">
+      <div class="modal-backdrop" data-close></div>
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>Pick a Race</h2>
+          <div class="modal-controls">
+            <label class="hint">
+              <input type="checkbox" id="globe-all-time" />
+              All-time circuits
+            </label>
+            <button id="globe-zoom-out" class="ghost" title="Zoom out">−</button>
+            <button id="globe-zoom-in" class="ghost" title="Zoom in">＋</button>
+            <button id="globe-spin" class="ghost" title="Toggle auto-rotation">Spin</button>
+            <button id="close-globe" class="ghost" data-close>✕</button>
+          </div>
+        </div>
+        <div id="globe-host" class="globe-host"></div>
+        <div class="modal-footer hint">
+          <span id="globe-hint">Drag to rotate · scroll to zoom · click a marker to load that race</span>
+          <span id="globe-selection" class="globe-selection"></span>
+        </div>
+      </div>
+    </div>
+
+    <section class="card chart-standings">
+      <div class="card-header">
+        <div class="titlebox">
+          <h2>Standings <span class="sub">Final season ranking</span></h2>
+        </div>
+        <span id="filter-label" class="hint"></span>
+      </div>
+      <div id="standings-chart" class="chart-host"></div>
+    </section>
+
+    <section class="card chart-delta">
+      <div class="card-header">
+        <div class="titlebox">
+          <h2>Grid → Finish <span class="sub">Average positions gained or lost per race</span></h2>
+        </div>
+        <span class="hint">Negative = overachiever · Positive = underachiever</span>
+      </div>
+      <div id="delta-chart" class="chart-host"></div>
+    </section>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
