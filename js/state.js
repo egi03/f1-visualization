@@ -1,5 +1,3 @@
-// Tiny pub/sub + shared state. Modules subscribe to keys they care about.
-
 const listeners = new Map();
 
 export const state = {

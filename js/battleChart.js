@@ -1,7 +1,3 @@
-// Championship Battle: cumulative-points trajectory of season's top contenders.
-// Animated line chart with one path per driver, win markers, hover guide,
-// and click-to-pin selection that syncs with the radar chart.
-
 import { state, set as setState, on } from './state.js';
 import { constructorColor } from './data.js';
 import * as tip from './tooltip.js';
@@ -29,7 +25,6 @@ export function init(selector) {
   gDots = root.append('g').attr('class', 'dots');
   gLabels = root.append('g').attr('class', 'labels');
 
-  // Hover guide
   hoverLine = root.append('line').attr('class', 'battle-hover-line');
 
   gEmpty = svg.append('g').attr('class', 'empty-state');
@@ -88,7 +83,6 @@ function render(data, animate) {
   xScale = d3.scaleLinear().domain([1, Math.max(2, maxRound)]).range([0, innerW]);
   yScale = d3.scaleLinear().domain([0, maxPoints * 1.05 || 1]).nice().range([innerH, 0]);
 
-  // Axes
   gAxisX
     .attr('transform', `translate(0, ${innerH})`)
     .transition().duration(TRANS)
@@ -97,7 +91,6 @@ function render(data, animate) {
   gAxisY.transition().duration(TRANS)
     .call(d3.axisLeft(yScale).ticks(6).tickFormat(d3.format('d')));
 
-  // Y grid
   const gridVals = yScale.ticks(6);
   gGrid.selectAll('line.h')
     .data(gridVals)
@@ -111,7 +104,6 @@ function render(data, animate) {
       exit => exit.remove()
     );
 
-  // Round ticks at the bottom + race name on hover (very subtle)
   gRoundTicks.selectAll('g.tick')
     .data(data.rounds, d => d.raceId)
     .join(
@@ -127,7 +119,6 @@ function render(data, animate) {
       exit => exit.remove()
     );
 
-  // Line generator (skip nulls; driver may not have had a result yet)
   const lineGen = d3.line()
     .defined(d => d.value != null)
     .x(d => xScale(d.round))
@@ -139,7 +130,6 @@ function render(data, animate) {
     series: d.points.map((p, i) => ({ round: data.rounds[i].round, value: p })),
   }));
 
-  // Hover hit-area paths
   const onLineEnter = (ev, d) => {
     setState({ hoveredDriver: d.driverId });
     tip.show(buildTooltip(d, data), ev);
@@ -161,7 +151,6 @@ function render(data, animate) {
       exit => exit.remove()
     );
 
-  // Visible lines
   gLines.selectAll('path.battle-line')
     .data(series, d => d.driverId)
     .join(
@@ -171,8 +160,9 @@ function render(data, animate) {
         .attr('d', d => lineGen(d.series))
         .attr('opacity', 0)
         .call(e => {
-          // Draw-on animation: clip with stroke-dasharray
           e.each(function() {
+            // SVG draw-on trick: set dasharray = dashoffset = path length, then
+            // animate dashoffset to 0. getTotalLength is path-only; guard for safety.
             const len = this.getTotalLength ? this.getTotalLength() : 0;
             d3.select(this)
               .attr('stroke-dasharray', `${len} ${len}`)
@@ -191,7 +181,6 @@ function render(data, animate) {
       exit => exit.call(x => x.transition().duration(300).attr('opacity', 0).remove())
     );
 
-  // Round dots: bigger + glowing on race wins
   const dotData = series.flatMap(d =>
     d.series
       .filter(p => p.value != null)
@@ -227,7 +216,6 @@ function render(data, animate) {
       exit => exit.call(x => x.transition().duration(200).attr('r', 0).remove())
     );
 
-  // End-of-line driver labels (collision-avoided)
   const labelItems = computeLabelLayout(series, yScale, innerW);
   gLabels.selectAll('text.battle-end-label')
     .data(labelItems, d => d.driverId)
@@ -254,7 +242,6 @@ function render(data, animate) {
 
 function buildTooltip(d, data) {
   const finalPts = d.finalPoints;
-  // Best result narrative
   const rounds = d.series ? d.series.filter(p => p.value != null) : [];
   const lastPts = rounds.length ? rounds[rounds.length - 1].value : 0;
   const wins = d.wins ? d.wins.filter(Boolean).length : 0;
@@ -316,7 +303,6 @@ function applyHighlight() {
   gDots.selectAll('circle.battle-dot').classed('dimmed', dimFn);
   gLabels.selectAll('text.battle-end-label').classed('dimmed', dimFn);
 
-  // Keep the legend chips in sync so a clicked driver shows as selected.
   d3.select('#battle-legend').selectAll('span.chip')
     .classed('selected', d => selected.has(d.driverId));
 }

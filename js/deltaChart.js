@@ -1,9 +1,3 @@
-// Grid → Finish delta: who outperformed or underperformed their starting
-// grid slot, averaged across the selected season's races.
-//
-// Diverging horizontal bar chart, centred on zero. Negative delta = gained
-// positions (green); positive = lost (red).
-
 import { state, set as setState, on } from './state.js';
 import { constructorColor } from './data.js';
 import * as tip from './tooltip.js';
@@ -78,18 +72,15 @@ function render(rows) {
     return;
   }
 
-  // Symmetric domain: same x-range on both sides of zero
   const maxAbs = d3.max(rows, r => Math.abs(r.delta)) || 1;
   xScale = d3.scaleLinear().domain([-maxAbs, maxAbs]).nice().range([0, innerW]);
   yScale = d3.scaleBand().domain(rows.map(r => r.driverId)).range([0, innerH]).padding(0.25);
 
-  // X axis (positions gained/lost)
   gAxisTop
     .attr('transform', `translate(0, 0)`)
     .transition().duration(TRANS)
     .call(d3.axisTop(xScale).ticks(5).tickFormat(d => `${d > 0 ? '+' : ''}${d.toFixed(1)}`));
 
-  // Y axis (driver codes)
   gAxisLeft
     .transition().duration(TRANS)
     .call(d3.axisLeft(yScale).tickFormat(id => {
@@ -97,19 +88,16 @@ function render(rows) {
       return r ? `${r.code} · ${r.name.split(' ').slice(-1)[0]}` : id;
     }));
 
-  // Zero line
   gZero.select('line.delta-zero')
     .transition().duration(TRANS)
     .attr('x1', xScale(0)).attr('x2', xScale(0))
     .attr('y1', -8).attr('y2', innerH);
 
-  // "Gained" / "Lost" axis labels (above the chart)
   gLabels.select('text[data-side="left"]')
     .attr('text-anchor', 'start').attr('x', 0).attr('y', -14).text('← Positions gained');
   gLabels.select('text[data-side="right"]')
     .attr('text-anchor', 'end').attr('x', innerW).attr('y', -14).text('Positions lost →');
 
-  // Bars
   gBars.selectAll('rect.delta-bar')
     .data(rows, d => d.driverId)
     .join(

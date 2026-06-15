@@ -1,13 +1,9 @@
-// Radar chart for 2-4 driver season profiles.
-// Path elements are reused; on data change we transition `d` so polygons morph.
-
 import { state, on } from './state.js';
 import { driverColor } from './data.js';
 import * as tip from './tooltip.js';
 
 const margin = { top: 30, right: 30, bottom: 30, left: 30 };
 
-// Axes: 4 metrics. invert=true means "lower raw value is better".
 const AXES = [
   { key: 'avgGrid',   label: 'Grid (avg)',     min: 1,  max: 20, invert: true,  format: v => v.toFixed(1) },
   { key: 'avgFinish', label: 'Finish (avg)',   min: 1,  max: 20, invert: true,  format: v => v.toFixed(1) },
@@ -34,7 +30,6 @@ export function init(selector) {
   gVertices = root.append('g').attr('class', 'radar-vertices');
   gHelp = root.append('g').attr('class', 'radar-help');
 
-  // Defs for soft glow filters per driver, created lazily.
   svg.append('defs').attr('class', 'radar-defs');
 
   const ro = new ResizeObserver(() => resize());
@@ -69,7 +64,7 @@ function point(value, axis, i) {
   const s = scales.get(axis.key);
   let norm = s(value);
   norm = Math.max(0, Math.min(1, norm));
-  if (axis.invert) norm = 1 - norm;
+  if (axis.invert) norm = 1 - norm; // lower raw value is better (grid pos, finish pos, pit time, DNF%); invert so bigger polygon = better driver
   const r = norm * radius;
   const a = angleFor(i);
   return [Math.cos(a) * r, Math.sin(a) * r];
@@ -97,7 +92,6 @@ function drawSkeleton() {
       exit => exit.remove()
     );
 
-  // Ring labels (% of max; better = farther out so 100% = best)
   gRingLabels.selectAll('text.radar-ring-label')
     .data(d3.range(1, RINGS + 1))
     .join(
@@ -125,7 +119,6 @@ function drawSkeleton() {
       exit => exit.remove()
     );
 
-  // Axis labels: anchor based on which side of the chart the axis points to
   const anchorFor = (i) => {
     const c = Math.cos(angleFor(i));
     if (c > 0.2) return 'start';
@@ -187,6 +180,8 @@ function render(driverEntries, fullRebuild) {
   if (!driverEntries.length) { renderEmpty(); return; }
   gHelp.selectAll('*').remove();
 
+  // Collapsed path at the origin used as the enter/exit state so polygons
+  // morph in from (and shrink back to) the center rather than popping.
   const emptyPath = 'M' + AXES.map(() => '0,0').join('L') + 'Z';
 
   gAreas.selectAll('path.radar-area')
@@ -200,6 +195,7 @@ function render(driverEntries, fullRebuild) {
         .attr('fill', d => driverColor(d.driverId))
         .style('color', d => driverColor(d.driverId))
         .on('mouseenter', (ev, d) => {
+          d3.select(ev.currentTarget).raise();
           tip.show(buildTooltip(d), ev);
           gAreas.selectAll('path.radar-area')
             .transition().duration(200)
@@ -248,6 +244,12 @@ function render(driverEntries, fullRebuild) {
         .attr('r', 0)
         .attr('cx', 0).attr('cy', 0)
         .attr('fill', v => v.color)
+        .on('mouseenter', (ev, v) => {
+          const d = currentData.find(x => x.driverId === v.driverId);
+          if (d) tip.show(buildTooltip(d), ev);
+        })
+        .on('mousemove', tip.move)
+        .on('mouseleave', () => tip.hide())
         .call(e => e.transition().duration(TRANS).attr('r', 4).attr('cx', v => v.x).attr('cy', v => v.y)),
       update => update
         .attr('fill', v => v.color)

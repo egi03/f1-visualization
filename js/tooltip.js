@@ -1,5 +1,3 @@
-// Shared tooltip helper.
-
 let el = null;
 function ensure() {
   if (el) return el;

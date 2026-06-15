@@ -1,6 +1,3 @@
-// Orchestrator: load data, wire up UI controls, manage playback loop,
-// and coordinate cross-chart events.
-
 import { state, set as setState, on } from './state.js';
 import { loadAll, buildBumpData, buildRadarData, buildStandings, buildBattleData, buildLapTimeData, buildGridDelta } from './data.js';
 import { renderKPIs } from './kpis.js';
@@ -48,7 +45,6 @@ function initTheme() {
 }
 
 async function init() {
-  // Init chart modules (DOM scaffolding ready before data arrives)
   bump.init('#bump-chart');
   radar.init('#radar-chart');
   standings.init('#standings-chart');
@@ -66,10 +62,8 @@ async function init() {
     return;
   }
 
-  // Render KPIs (animated count-up) before we fade the splash so it's visible immediately.
   renderKPIs(ds);
 
-  // Fade the loading splash
   els.loading.classList.add('hidden');
   setTimeout(() => { els.loading.style.display = 'none'; }, 500);
 
@@ -90,14 +84,13 @@ async function init() {
     },
   });
 
-  // Default to the latest season's last race (most interesting/recent data)
   const years = [...ds.racesByYear.keys()].sort((a, b) => b - a);
   const initialSeason = years[0];
   els.season.value = initialSeason;
   setSeason(initialSeason);
 
-  // Pick a race with lap data; fall back to latest.
   const seasonRaces = ds.racesByYear.get(initialSeason);
+  // Older seasons lack lap-by-lap data in Ergast; prefer a race that has it.
   const withLaps = seasonRaces.filter(r => ds.lapsByRace.has(r.raceId));
   const pickedRace = (withLaps[withLaps.length - 1] || seasonRaces[seasonRaces.length - 1]);
   els.race.value = pickedRace.raceId;
@@ -169,8 +162,6 @@ function wireControls() {
 }
 
 function setSeason(season) {
-  // Clear cross-chart filter: a constructor from the old season may not exist
-  // in the new one.
   setState({ season, highlightedConstructor: null });
   populateRaceOptions(season);
   refreshStandings();

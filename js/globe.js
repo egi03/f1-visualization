@@ -1,9 +1,3 @@
-// Interactive orthographic globe for picking a race by clicking its circuit
-// marker. Uses world-atlas TopoJSON + d3-geo. Supports drag-to-rotate and
-// auto-spin. All path generation is delegated to d3.geoPath; styling is
-// driven by CSS classes (.globe-sphere, .globe-graticule, .globe-country,
-// .globe-marker).
-
 import { state, on } from './state.js';
 import { raceSummary } from './data.js';
 import * as tip from './tooltip.js';
@@ -84,11 +78,10 @@ async function loadWorld() {
 
 async function open() {
   modalEl.classList.remove('hidden');
-  // Two rAFs so the modal is laid out before measuring host size.
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-  resize();           // draw sphere + graticule with whatever we have
-  await loadWorld(); // fetches countries on first open, cached after
-  resize();           // draw countries
+  resize();
+  await loadWorld();
+  resize();
   refreshMarkers();
   rotateToSelected();
 }
@@ -120,7 +113,7 @@ function resize() {
     svg.call(d3.drag()
       .on('start', stopSpin)
       .on('drag', (event) => {
-        const k = 75 / projection.scale();
+        const k = 75 / projection.scale(); // drag speed scales inversely with zoom so it feels consistent at any level
         const [lambda, phi] = projection.rotate();
         projection.rotate([lambda + event.dx * k, phi - event.dy * k]);
         redrawGeometry();
@@ -190,8 +183,6 @@ function redrawGeometry() {
   redrawPulse();
 }
 
-// Animated pulse ring on the currently-selected marker. Restarts whenever
-// the selection moves (rotation makes "current position" change too).
 let pulseTimer = null;
 function redrawPulse() {
   if (!projection) return;
@@ -220,9 +211,6 @@ function redrawPulse() {
 }
 
 function redrawMarkers() {
-  // Markers are circles using raw projection coords. d3-geo's projection()
-  // doesn't clip (only d3.geoPath does), so we filter back-facing points
-  // ourselves via opacity.
   gMarkers.selectAll('circle.globe-marker')
     .data(markers, d => d.key)
     .join(
@@ -286,10 +274,8 @@ function buildRacePopup(d) {
   </div>`;
 }
 
-// Bridges the gap between F1 circuit country labels (UK, USA, UAE, Korea...)
-// and natural-earth country names baked into the world TopoJSON
-// (United Kingdom, United States of America, United Arab Emirates, South
-// Korea...). Without this, those countries never get the .has-race tint.
+// F1 circuit data uses short country names; world TopoJSON uses full official names.
+// Without this mapping those countries never get the .has-race highlight.
 const COUNTRY_ALIASES = {
   'uk': 'united kingdom',
   'usa': 'united states of america',

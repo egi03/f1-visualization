@@ -1,7 +1,3 @@
-// Animated bump chart: lap-by-lap position over the course of one race.
-// Uses strict enter/update/exit pattern via .join(). All updates are transitioned.
-// Adds pit-stop markers (gold dots on the line) and a lap-cursor guideline.
-
 import { state, set as setState, on } from './state.js';
 import { constructorColor } from './data.js';
 import * as tip from './tooltip.js';
@@ -17,8 +13,8 @@ let hasReceivedData = false;
 let lastMaxLap = -1;
 let lastInnerW = -1, lastInnerH = -1;
 
-const TRANS = 600;       // race change / resize
-const TRANS_LAP = 220;   // scrub / play tick, short so transitions don't pile up
+const TRANS = 600;     // race change / resize
+const TRANS_LAP = 220; // per-lap tick — short so rapid scrubbing doesn't queue animations
 
 export function init(selector) {
   host = d3.select(selector);
@@ -74,7 +70,8 @@ export function setData(data) {
 
 export function setLap(lap) {
   if (!currentData.drivers.length) return;
-  // Interrupt in-flight transitions so rapid scrubbing doesn't queue.
+  // Cancel in-flight transitions before rendering the next lap; without this,
+  // fast scrubbing queues up dozens of animations that play back out of order.
   gLines.selectAll('path.bump-line').interrupt();
   gLabels.selectAll('text.bump-end-label').interrupt();
   gPits.selectAll('circle.pit-marker').interrupt();
@@ -107,7 +104,6 @@ function render(data, fullRebuild) {
   yTitle.style('display', null)
     .attr('transform', `translate(${-32}, ${innerH / 2}) rotate(-90)`);
 
-  // Scales, recomputed every call (cheap); used by line generator and pit dots.
   xScale = d3.scaleLinear().domain([1, Math.max(2, data.maxLap)]).range([0, innerW]);
   const maxPos = d3.max(data.drivers, d => d3.max(d.laps, p => p.position)) || 20;
   const yMax = Math.max(20, maxPos);
@@ -118,8 +114,8 @@ function render(data, fullRebuild) {
     .y(d => yScale(d.position))
     .curve(d3.curveMonotoneX);
 
-  // Only redraw axes/grid when the layout (maxLap, size) actually changed.
-  // Per-lap scrubbing/playback leaves these untouched, a big smoothness win.
+  // Axes and grid are expensive to redraw; skip them on every lap tick so
+  // playback stays smooth. Only redraw when the race or chart size changes.
   const layoutChanged = fullRebuild
     || data.maxLap !== lastMaxLap
     || innerW !== lastInnerW
@@ -152,10 +148,9 @@ function render(data, fullRebuild) {
     lastInnerH = innerH;
   }
 
-  // Per-update transition duration: short for lap ticks, long for race changes.
-  const T = fullRebuild ? TRANS : TRANS_LAP;
+  const T = fullRebuild ? TRANS : TRANS_LAP; // slow for race swap, fast for lap tick
 
-  // Filter driver lap points up to currentLap
+  // Ergast statusId: 1 = Finished, 11–19 = classified finishers (lapped but completed).
   const isFinisher = (sid) => sid === 1 || (sid >= 11 && sid <= 19);
   const lap = state.currentLap;
   const visible = data.drivers.map(d => {
@@ -214,14 +209,11 @@ function render(data, fullRebuild) {
     .classed('dnf', d => d.isDnf)
     .classed('selected', d => state.selectedDrivers.has(d.driverId));
 
-  // Pit-stop markers: gold dots sitting on the line at the lap of each stop.
-  // Position taken from the previous-lap data point (close enough visually).
   const pitDots = [];
   for (const d of visible) {
     if (!d.pits) continue;
     for (const pl of d.pits) {
       if (pl > lap) continue;
-      // Find position at that lap (closest data point at or before pl)
       const pp = d.laps.filter(x => x.lap <= pl).slice(-1)[0];
       if (!pp) continue;
       pitDots.push({
@@ -250,15 +242,12 @@ function render(data, fullRebuild) {
       exit => exit.call(x => x.transition().duration(200).attr('r', 0).remove())
     );
 
-  // Lap cursor: vertical line at current lap. Snap during scrub (T is short)
-  // so it tracks the slider, glide on race change.
   gCursor.select('line.lap-cursor')
     .attr('opacity', 1)
     .transition().duration(T).ease(d3.easeCubicOut)
     .attr('x1', xScale(lap)).attr('x2', xScale(lap))
     .attr('y1', 0).attr('y2', innerH);
 
-  // End-of-line labels
   const labelData = computeLabelLayout(visible, yScale, innerW);
   gLabels.selectAll('text.bump-end-label')
     .data(labelData, d => d.driverId)
@@ -284,9 +273,7 @@ function render(data, fullRebuild) {
     );
 
   applyHighlight();
-  // Legend only depends on the driver list (one race), not on the current lap.
-  // Re-render only on race change to avoid pointless DOM churn while scrubbing.
-  if (fullRebuild) renderLegend();
+  if (fullRebuild) renderLegend(); // legend depends on the driver list, not the current lap
 }
 
 function computeLabelLayout(visible, yScale, innerW) {
@@ -349,7 +336,6 @@ function applyHighlight() {
   gLabels.selectAll('text.bump-end-label').classed('dimmed', dimFn);
   gPits.selectAll('circle.pit-marker').classed('dimmed', dimFn);
 
-  // Keep the legend chips in sync so a clicked driver shows as selected.
   d3.select('#bump-legend').selectAll('span.chip')
     .classed('selected', d => selected.has(d.driverId));
 }

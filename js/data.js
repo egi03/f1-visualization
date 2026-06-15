@@ -1,7 +1,4 @@
-// Data loading + aggregation utilities.
-// Everything here is pure: takes CSV-derived inputs, returns plain objects.
-
-const NA = '\\N';
+const NA = '\\N'; // Ergast MySQL dump exports NULL as \N
 
 const num = (v) => (v === NA || v === '' || v == null ? null : +v);
 const str = (v) => (v === NA || v == null ? null : v);
@@ -15,7 +12,7 @@ export async function loadAll() {
     d3.csv(`${base}/drivers.csv`, d => ({
       driverId: +d.driverId,
       ref: d.driverRef,
-      code: str(d.code) || (d.surname || '').slice(0, 3).toUpperCase(),
+      code: str(d.code) || (d.surname || '').slice(0, 3).toUpperCase(), // some older drivers have no code in Ergast
       name: `${d.forename} ${d.surname}`,
       nationality: d.nationality,
     })),
@@ -96,17 +93,14 @@ export async function loadAll() {
   const statusById = new Map(status.map(s => [s.statusId, s.status]));
   const circuitById = new Map(circuits.map(c => [c.circuitId, c]));
 
-  // Index raw data by race for quick lookup
   const lapsByRace = d3.group(lapTimes, d => d.raceId);
   const resultsByRace = d3.group(results, d => d.raceId);
   const pitsByRace = d3.group(pitStops, d => d.raceId);
-  // ...and by driver, to avoid full-array filters when building per-driver views.
   const resultsByDriver = d3.group(results, d => d.driverId);
   const pitsByDriver = d3.group(pitStops, d => d.driverId);
   const driverStandingsByRace = d3.group(driverStandings, s => s.raceId);
   const constructorStandingsByRace = d3.group(constructorStandings, s => s.raceId);
 
-  // Races by season (sorted by round)
   const racesByYear = new Map();
   for (const r of races) {
     if (!racesByYear.has(r.year)) racesByYear.set(r.year, []);
@@ -123,22 +117,17 @@ export async function loadAll() {
   };
 }
 
-// ----- per-race aggregations -----
-
 export function buildBumpData(raceId, ds) {
   const laps = ds.lapsByRace.get(raceId) || [];
   const raceResults = ds.resultsByRace.get(raceId) || [];
   const pits = ds.pitsByRace.get(raceId) || [];
 
-  // Map driverId -> constructorId for this race
   const driverConstructor = new Map(
     raceResults.map(r => [r.driverId, r.constructorId])
   );
-  // Status per driver
   const driverStatus = new Map(
     raceResults.map(r => [r.driverId, r.statusId])
   );
-  // Pit stops per driver -> [lap, lap, ...]
   const pitsByDriver = d3.group(pits, d => d.driverId);
 
   const byDriver = d3.group(laps, d => d.driverId);
@@ -164,7 +153,6 @@ export function buildBumpData(raceId, ds) {
   return { drivers, maxLap };
 }
 
-// Radar metrics across full SEASON for given driver
 export function buildRadarData(season, driverIds, ds) {
   const seasonRaceIds = new Set(
     (ds.racesByYear.get(season) || []).map(r => r.raceId)
@@ -190,8 +178,7 @@ export function buildRadarData(season, driverIds, ds) {
     const finishes = seasonResults.map(r => r.positionOrder).filter(v => v != null);
     const dnf = seasonResults.filter(r => r.statusId !== 1).length;
 
-    // Exclude red-flag / garage-bound stops (often minutes long) so the
-    // average reflects actual pit-crew work, not race suspensions.
+    // Stops over 60 s are red-flag garage periods, not real pit-crew work.
     const seasonPits = (ds.pitsByDriver.get(driverId) || []).filter(
       p => seasonRaceIds.has(p.raceId) && p.milliseconds != null && p.milliseconds < 60000
     );
@@ -210,19 +197,12 @@ export function buildRadarData(season, driverIds, ds) {
   return out;
 }
 
-// Build cumulative-points trajectory across a season for the top N contenders.
-// Each entry has {driverId, name, code, constructorId, color, points[]}
-// where points[i] is the cumulative championship points after round (i+1).
-//
-// Drivers are picked by their final-race standing (top finishers of the year),
-// limited to topN for legibility on the chart.
 export function buildBattleData(season, ds, topN = 6) {
   const seasonRaces = (ds.racesByYear.get(season) || []).slice().sort((a, b) => a.round - b.round);
   if (!seasonRaces.length) return { rounds: [], drivers: [] };
 
   const lastRaceId = seasonRaces[seasonRaces.length - 1].raceId;
   const seasonRaceIds = new Set(seasonRaces.map(r => r.raceId));
-  // Top N drivers by final standings position
   const finalRanking = (ds.driverStandingsByRace.get(lastRaceId) || [])
     .filter(s => s.position != null)
     .sort((a, b) => a.position - b.position)
@@ -230,9 +210,9 @@ export function buildBattleData(season, ds, topN = 6) {
 
   const drivers = finalRanking.map(s => {
     const drv = ds.driverById.get(s.driverId);
-    // Find a representative constructor for that season (most common in their results).
     const seasonResults = (ds.resultsByDriver.get(s.driverId) || [])
       .filter(r => seasonRaceIds.has(r.raceId));
+    // mostCommon handles mid-season team switches by picking the team they raced for most.
     const constructorId = mostCommon(seasonResults.map(r => r.constructorId));
     return {
       driverId: s.driverId,
@@ -244,11 +224,9 @@ export function buildBattleData(season, ds, topN = 6) {
     };
   });
 
-  // Index driver_standings by (raceId, driverId) for O(1) lookup.
   const byKey = new Map();
   for (const s of ds.driverStandings) byKey.set(`${s.raceId}:${s.driverId}`, s);
 
-  // Round-by-round series for each driver
   const rounds = seasonRaces.map(r => ({
     round: r.round,
     raceId: r.raceId,
@@ -259,9 +237,8 @@ export function buildBattleData(season, ds, topN = 6) {
   for (const d of drivers) {
     d.points = rounds.map((r) => {
       const s = byKey.get(`${r.raceId}:${d.driverId}`);
-      return s ? s.points : null; // null gap if standings missing for round
+      return s ? s.points : null;
     });
-    // Detect wins per round (results.positionOrder === 1)
     d.wins = rounds.map((r) => {
       const res = (ds.resultsByRace.get(r.raceId) || [])
         .find(x => x.driverId === d.driverId);
@@ -272,7 +249,6 @@ export function buildBattleData(season, ds, topN = 6) {
   return { rounds, drivers };
 }
 
-// Build season-level standings (last race of the season)
 export function buildStandings(season, type, ds) {
   const seasonRaces = ds.racesByYear.get(season) || [];
   if (!seasonRaces.length) return [];
@@ -283,7 +259,6 @@ export function buildStandings(season, type, ds) {
     const rows = ds.driverStandingsByRace.get(lastRaceId) || [];
     return rows.map(s => {
       const drv = ds.driverById.get(s.driverId);
-      // Find constructor for that season (most common in results)
       const seasonResults = (ds.resultsByDriver.get(s.driverId) || [])
         .filter(r => seasonRaceIds.has(r.raceId));
       const constructorId = mostCommon(seasonResults.map(r => r.constructorId));
@@ -317,13 +292,8 @@ export function buildStandings(season, type, ds) {
   }
 }
 
-// Per-race lap-time strip data. Returns flat array of points keyed by
-// {driverId, lap, ms, seconds, constructorId, code, isOutlier}.
-// `isOutlier` flags laps slower than the race median by `outlierFactor`
-// (default 1.25x the median lap of the same race); these are pit-in,
-// safety-car or in/out laps you want to visually downplay.
 export function buildLapTimeData(raceId, ds, opts = {}) {
-  const outlierFactor = opts.outlierFactor ?? 1.25;
+  const outlierFactor = opts.outlierFactor ?? 1.25; // laps >25% above median = pit / safety-car / in-out laps
   const laps = ds.lapsByRace.get(raceId) || [];
   const raceResults = ds.resultsByRace.get(raceId) || [];
 
@@ -333,7 +303,6 @@ export function buildLapTimeData(raceId, ds, opts = {}) {
     raceResults.map(r => [r.driverId, r.constructorId])
   );
 
-  // Per-driver fastest lap so we can scale the chart sensibly.
   const fastestPerDriver = new Map();
   for (const l of laps) {
     const cur = fastestPerDriver.get(l.driverId);
@@ -345,7 +314,6 @@ export function buildLapTimeData(raceId, ds, opts = {}) {
   const slowest = d3.max(laps, d => d.milliseconds) || 0;
   const outlierThreshold = median * outlierFactor;
 
-  // Driver list, sorted by their fastest lap (fastest first)
   const driverIds = [...new Set(laps.map(l => l.driverId))];
   const drivers = driverIds.map(id => {
     const drv = ds.driverById.get(id);
@@ -370,14 +338,11 @@ export function buildLapTimeData(raceId, ds, opts = {}) {
   return { points, drivers, median, fastest, slowest, outlierThreshold };
 }
 
-// Per-season "Grid → Finish" delta. Positive means the driver lost positions
-// vs. their grid slot on average; negative means they gained.
 export function buildGridDelta(season, ds) {
   const seasonRaces = ds.racesByYear.get(season) || [];
   if (!seasonRaces.length) return [];
   const seasonRaceIds = new Set(seasonRaces.map(r => r.raceId));
 
-  // Group results by driverId
   const byDriver = new Map();
   for (const r of ds.results) {
     if (!seasonRaceIds.has(r.raceId)) continue;
@@ -412,9 +377,6 @@ export function buildGridDelta(season, ds) {
   return rows.sort((a, b) => a.delta - b.delta); // best gainers first
 }
 
-// Compact summary for a race: winner, pole, fastest lap, lap count.
-// Returned object is null-friendly (any field may be missing if the data is
-// incomplete for older seasons).
 export function raceSummary(raceId, ds) {
   const results = ds.resultsByRace.get(raceId) || [];
   if (!results.length) return null;
@@ -427,8 +389,8 @@ export function raceSummary(raceId, ds) {
     team: con(r.constructorId) ? con(r.constructorId).name : null,
   };
 
-  // positionOrder may be null for older/partial data; sort nulls to the end
-  // so the actual winner (positionOrder === 1) is always picked first.
+  // positionOrder is null in some older/partial results; sort nulls last so the
+  // actual winner (positionOrder === 1) is always first in the sorted array.
   const cmp = (a, b) => {
     const av = a.positionOrder, bv = b.positionOrder;
     if (av == null && bv == null) return 0;
@@ -460,7 +422,6 @@ function mostCommon(arr) {
   return best;
 }
 
-// Stable, vivid palette mapped per constructorId
 const TEAM_PALETTE = [
   '#e10600', '#00d2be', '#0090ff', '#ff8700', '#9b00ff',
   '#005aff', '#ffc300', '#43b02a', '#b6babd', '#900000',
@@ -478,7 +439,6 @@ export function constructorColor(constructorId) {
   return c;
 }
 
-// For driver-coloured contexts (radar, etc.). Stable per-driverId.
 const DRIVER_PALETTE = d3.schemeTableau10;
 const driverColorCache = new Map();
 export function driverColor(driverId) {

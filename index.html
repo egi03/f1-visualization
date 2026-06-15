@@ -6,7 +6,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>F1 Analytics · Race Telemetry Dashboard</title>
   <script>
-    // Apply stored theme before stylesheet to avoid a flash of dark on light loads.
     (function () {
       try {
         var t = localStorage.getItem('theme');
@@ -23,7 +22,6 @@
   <script src="js/vendor/topojson-client.min.js"></script>
 </head>
 <body>
-  <!-- ====== TOPBAR ====== -->
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark"><span>F1</span></div>
@@ -58,7 +56,6 @@
     </div>
   </header>
 
-  <!-- ====== HERO / KPI BANNER ====== -->
   <section class="hero">
     <div class="hero-text">
       <span class="eyebrow">Formula 1 · Historical Telemetry</span>
@@ -68,7 +65,6 @@
     <div class="kpis" id="kpis"></div>
   </section>
 
-  <!-- ====== LOADING SPLASH ====== -->
   <div id="loading" class="loading">
     <div class="splash">
       <div class="splash-flag" aria-hidden="true"></div>
@@ -77,7 +73,6 @@
     </div>
   </div>
 
-  <!-- ====== MAIN GRID ====== -->
   <main class="grid">
     <section class="card chart-bump">
       <div class="card-header">

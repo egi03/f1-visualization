@@ -1,5 +1,3 @@
-// Hero KPI banner: dataset-wide totals with animated count-up.
-
 const KPI_DEFS = [
   { key: 'seasons',       label: 'Seasons',       sub: 'span of data' },
   { key: 'races',         label: 'Grands Prix',   sub: 'races analysed' },
@@ -22,7 +20,6 @@ export function renderKPIs(ds) {
     </div>
   `).join('');
 
-  // Animate count-up
   host.querySelectorAll('.kpi-value').forEach((el) => {
     const target = +el.dataset.target;
     animateCount(el, target);
@@ -30,7 +27,6 @@ export function renderKPIs(ds) {
 }
 
 function computeTotals(ds) {
-  // Drivers/constructors that actually appeared in a result (not just listed)
   const driverIds = new Set();
   const constructorIds = new Set();
   for (const r of ds.results) {
@@ -48,12 +44,11 @@ function computeTotals(ds) {
 }
 
 function animateCount(el, target) {
-  const dur = 1100 + Math.random() * 300;
+  const dur = 1100 + Math.random() * 300; // randomised so the 6 KPIs don't all finish counting at the same instant
   const start = performance.now();
   const fmt = (v) => target >= 10000 ? Math.round(v).toLocaleString() : Math.round(v).toString();
   function frame(now) {
     const t = Math.min(1, (now - start) / dur);
-    // easeOutCubic
     const e = 1 - Math.pow(1 - t, 3);
     el.textContent = fmt(target * e);
     if (t < 1) requestAnimationFrame(frame);

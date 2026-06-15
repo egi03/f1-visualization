@@ -1,11 +1,8 @@
-// Standings bar chart with sliding sort transitions and click-to-filter.
-// Adds podium rank numbers for top 3 + a gradient on each bar.
-
 import { state, set as setState, on } from './state.js';
 import { constructorColor } from './data.js';
 import * as tip from './tooltip.js';
 
-const margin = { top: 14, right: 80, bottom: 44, left: 150 };
+const margin = { top: 14, right: 80, bottom: 56, left: 150 };
 const TRANS = 700;
 const ROW_HEIGHT = 26;
 
@@ -72,6 +69,7 @@ function sortRows(sort = state.standingsSort) {
 function gradId(cId) { return `bar-grad-${cId}`; }
 
 function ensureGradients(rows) {
+  // linearGradient IDs must be unique within the SVG document; one per constructorId.
   const defs = svg.select('defs.standings-defs');
   const used = new Set(rows.map(r => r.constructorId));
   defs.selectAll('linearGradient')
@@ -100,7 +98,7 @@ function render(rows, fullRebuild) {
   xScale = d3.scaleLinear().domain([0, maxV * 1.08 || 1]).range([0, innerW]);
   xTitle
     .attr('x', innerW / 2)
-    .attr('y', innerH + 24)
+    .attr('y', innerH + 42)
     .text(metric === 'wins' ? 'Wins' : 'Points');
   yScale = d3.scaleBand()
     .domain(rows.map(r => r.id))
@@ -121,7 +119,6 @@ function render(rows, fullRebuild) {
       return lbl.length > 22 ? lbl.slice(0, 21) + '...' : lbl;
     }));
 
-  // BARS
   gBars.selectAll('rect.bar')
     .data(rows, d => d.id)
     .join(
@@ -158,7 +155,6 @@ function render(rows, fullRebuild) {
         .attr('width', 0).style('opacity', 0).remove())
     );
 
-  // VALUE labels at right
   gValues.selectAll('text.bar-value')
     .data(rows, d => d.id)
     .join(
@@ -178,7 +174,6 @@ function render(rows, fullRebuild) {
       exit => exit.call(x => x.transition().duration(TRANS).attr('opacity', 0).remove())
     );
 
-  // Podium rank numbers: visible only when sorted by a metric, top 3 only
   const isRanked = state.standingsSort !== 'alpha';
   const ranked = rows.map((r, i) => ({ ...r, rank: i + 1 }));
 
@@ -188,8 +183,8 @@ function render(rows, fullRebuild) {
       enter => enter.append('text').attr('class', 'bar-rank')
         .attr('y', d => yScale(d.id) + yScale.bandwidth() / 2)
         .attr('dy', '0.36em')
-        .attr('x', -8)
-        .attr('text-anchor', 'end')
+        .attr('x', -(margin.left - 8))
+        .attr('text-anchor', 'start')
         .text(d => d.rank)
         .attr('opacity', 0)
         .call(e => e.transition().duration(TRANS).attr('opacity', 1)),

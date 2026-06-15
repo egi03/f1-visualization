@@ -1,8 +1,3 @@
-// Lap Time Distribution: every lap of the selected race as a dot.
-// x = lap number, y = lap time (seconds), color = constructor.
-// Outlier laps (pit / safety car) get a desaturated rendering so the
-// race-pace cloud stands out cleanly.
-
 import { state, set as setState, on } from './state.js';
 import { constructorColor } from './data.js';
 import * as tip from './tooltip.js';
@@ -72,10 +67,10 @@ function render(data) {
   }
 
   const maxLap = d3.max(data.points, d => d.lap) || 1;
-  // Y-domain: race-pace cloud, with some headroom for outliers
   const fastestSec = data.fastest / 1000;
   const medianSec = data.median / 1000;
-  // Cap top at 1.5x median or actual slowest, whichever is smaller
+  // Cap the y-axis at 1.6× median; safety-car and pit laps can be 4-5× slower
+  // and would crush the normal racing-pace data into an unreadable thin band.
   const topSec = Math.min(data.slowest / 1000, medianSec * 1.6);
 
   xScale = d3.scaleLinear().domain([1, maxLap]).range([0, innerW]);
@@ -95,7 +90,6 @@ function render(data) {
       .ticks(6)
       .tickFormat(s => formatSec(s)));
 
-  // Horizontal grid
   const yTicks = yScale.ticks(6);
   gGrid.selectAll('line.h')
     .data(yTicks)
@@ -109,7 +103,6 @@ function render(data) {
       exit => exit.remove()
     );
 
-  // Median line: the visual baseline of "race pace"
   gMedianLine.selectAll('line.median-line').data([medianSec])
     .join(
       enter => enter.append('line').attr('class', 'median-line')
@@ -136,8 +129,6 @@ function render(data) {
       exit => exit.remove()
     );
 
-  // Cap outliers at the top of the visible domain so they render as a strip
-  // along the chart top (still hoverable, not lost off-screen).
   const yMax = yScale.domain()[1];
 
   gPoints.selectAll('circle.laptime-dot')
